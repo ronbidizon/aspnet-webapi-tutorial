@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace api.Controllers
 {
-    [Microsoft.AspNetCore.Components.Route("api/portfolio")]
+    [Route("api/portfolio")]
     [ApiController]
     public class PortfolioController : ControllerBase
     {
@@ -37,5 +37,41 @@ namespace api.Controllers
             return Ok(userPortfolio);
             
         }
+         
+         [HttpPost]
+         [Authorize]
+        public async Task<ActionResult> AddPortfolio(string symbol)
+         {
+             var username = User.GetUsername();
+             var appUser = await _userManager.FindByNameAsync(username);
+             var stock = await _stockRepository.GetBySymbolAsync(symbol);
+             
+             if (stock == null)
+             {
+                 return NotFound("Stock not found.");
+             }
+             
+             
+             var userPortfolio = await _portfolioRepo.GetUserPortfolio(appUser);
+             if (userPortfolio.Any(s => s.Symbol.ToLower() == stock.Symbol.ToLower()))
+             {
+                 return BadRequest("Stock is already in the portfolio.");
+             }
+             
+             var portfolioModel = new Portfolio
+             {
+                 AppUserId = appUser.Id,
+                 StockId = stock.Id
+             };
+
+             await _portfolioRepo.CreateAsync(portfolioModel);
+
+             if(portfolioModel == null)
+             {
+                 return StatusCode(500, "Failed to add stock to portfolio.");
+             }
+             
+             return Ok("Stock added to portfolio.");
+         }
     }
 }
