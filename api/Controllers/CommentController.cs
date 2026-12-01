@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using api.Dtos.Comment;
+using api.Extensions;
 using api.Mappers;
+using api.Models;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Templates.Blazor;
 
@@ -14,10 +17,12 @@ namespace api.Controllers
     {
         private readonly Interfaces.ICommentRepository _commentRepo;
         private readonly Interfaces.IStockRepository _stockRepo;
-        public CommentController(Interfaces.ICommentRepository commentRepo, Interfaces.IStockRepository stockRepo)
+        private readonly UserManager<AppUser> _userManager;
+        public CommentController(Interfaces.ICommentRepository commentRepo, Interfaces.IStockRepository stockRepo, UserManager<AppUser> userManager)
         {
             _commentRepo = commentRepo;
             _stockRepo = stockRepo;
+            _userManager = userManager;
         }
 
         [HttpGet]
@@ -59,7 +64,12 @@ namespace api.Controllers
                 return BadRequest("Stock with the given ID does not exist.");
             }
 
+            var username = User.GetUsername();
+            var appUser = await _userManager.FindByNameAsync(username);
+        
+
             var commentModel = commentDto.ToCommentFromCreate(stockId);
+            commentModel.AppUserId = appUser.Id;
             await _commentRepo.CreateAsync(commentModel);
             return CreatedAtAction(nameof(GetById), new { id = commentModel.Id }, commentModel.TCommentDto());
         }
