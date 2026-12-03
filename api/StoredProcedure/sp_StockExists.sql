@@ -1,0 +1,8 @@
+DELIMITER //
+
+CREATE PROCEDURE sp_StockExists(IN p_Id INT)
+BEGIN
+    SELECT EXISTS(SELECT 1 FROM Stocks WHERE Id = p_Id) AS `Exists`;
+END //
+
+DELIMITER ;

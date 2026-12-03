@@ -1,7 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using api.Data;
 using api.Dtos.Stock;
 using api.Helpers;
 using api.Models;
@@ -11,92 +11,106 @@ namespace api.Repository
 {
     public class StockRepository : Interfaces.IStockRepository
     {
-        private readonly api.Data.ApplicationDB_context _context;
-        public StockRepository(api.Data.ApplicationDB_context context)
+        private readonly ApplicationDB_context _context;
+
+        public StockRepository(ApplicationDB_context context)
         {
             _context = context;
         }
 
         public async Task<Stock> CreateAsync(Stock stock)
         {
-            await _context.Stocks.AddAsync(stock);
-            await _context.SaveChangesAsync();
+            var created = await _context.Stocks
+                .FromSqlRaw(
+                    "CALL sp_CreateStock({0}, {1}, {2}, {3}, {4}, {5})",
+                    stock.Symbol,
+                    stock.CompanyName,
+                    stock.Purchase,
+                    stock.LastDiv,
+                    stock.Industry,
+                    stock.MarketCap)
+                .ToListAsync();
+
+            var result = created.FirstOrDefault();
+            if (result != null)
+            {
+                stock.Id = result.Id;
+                return result;
+            }
+
             return stock;
         }
 
         public async Task<Stock?> DeleteAsync(int id)
         {
-            var stock = await _context.Stocks.FirstOrDefaultAsync(x => x.Id == id);
-            if (stock == null)
+            var existing = await GetByIdAsync(id);
+            if (existing == null)
             {
                 return null;
             }
 
-            _context.Stocks.Remove(stock);
-            await _context.SaveChangesAsync();
-            return stock;
+            await _context.Database.ExecuteSqlRawAsync("CALL sp_DeleteStock({0})", id);
+            return existing;
         }
 
         public async Task<List<Stock>> GetAllAsync(QueryObject query)
         {
-            var stocks = _context.Stocks.Include(c => c.Comments).ThenInclude(co => co.AppUser).AsQueryable();
-
-            if (!string.IsNullOrEmpty(query.Symbol))
-            {
-                stocks = stocks.Where(s => s.Symbol.Contains(query.Symbol));
-            }
-
-            if (!string.IsNullOrEmpty(query.CompanyName))
-            {
-                stocks = stocks.Where(s => s.CompanyName.Contains(query.CompanyName));
-            }
-
-            if (!string.IsNullOrWhiteSpace(query.SortBy))
-            {
-                if (query.SortBy.Equals("Symbol", StringComparison.OrdinalIgnoreCase))
-                {
-                    stocks = query.IsDescending ? stocks.OrderByDescending(s => s.Symbol) : stocks.OrderBy(s => s.Symbol);
-                }
-            }
-
             var skipNumber = (query.PageNumber - 1) * query.PageSize;
 
-            return await stocks.Skip(skipNumber).Take(query.PageSize).ToListAsync();
+            return await _context.Stocks
+                .FromSqlRaw(
+                    "CALL sp_GetStocksFiltered({0}, {1}, {2}, {3}, {4}, {5})",
+                    query.Symbol ?? string.Empty,
+                    query.CompanyName ?? string.Empty,
+                    query.SortBy ?? string.Empty,
+                    query.IsDescending,
+                    skipNumber,
+                    query.PageSize)
+                .ToListAsync();
         }
 
         public async Task<Stock?> GetByIdAsync(int id)
         {
-            return await _context.Stocks.Include(s => s.Comments).FirstOrDefaultAsync(i => i.Id == id);
+            var stocks = await _context.Stocks
+                .FromSqlRaw("CALL sp_GetStockById({0})", id)
+                .ToListAsync();
+
+            return stocks.FirstOrDefault();
         }
 
-        public Task<Stock?> GetBySymbolAsync(string symbol)
+        public async Task<Stock?> GetBySymbolAsync(string symbol)
         {
-            return _context.Stocks.FirstOrDefaultAsync(s => s.Symbol == symbol);
+            var stocks = await _context.Stocks
+                .FromSqlRaw("CALL sp_GetStockBySymbol({0})", symbol)
+                .ToListAsync();
+
+            return stocks.FirstOrDefault();
         }
 
-        public Task<bool> StockExists(int id)
+        public async Task<bool> StockExists(int id)
         {
-            return _context.Stocks.AnyAsync(s => s.Id == id);
+            var existsResult = await _context.Database
+                .SqlQueryRaw<bool>("CALL sp_StockExists({0})", id)
+                .ToListAsync();
+
+            return existsResult.FirstOrDefault();
         }
 
         public async Task<Stock?> UpdateAsync(int id, UpdateStockRequestDto stockDto)
         {
-            var existingStock = await _context.Stocks.FirstOrDefaultAsync(x => x.Id == id);
-            if (existingStock == null)
-            {
-                return null;
-            }
+            var updated = await _context.Stocks
+                .FromSqlRaw(
+                    "CALL sp_UpdateStock({0}, {1}, {2}, {3}, {4}, {5}, {6})",
+                    id,
+                    stockDto.Symbol,
+                    stockDto.CompanyName,
+                    stockDto.Purchase,
+                    stockDto.LastDiv,
+                    stockDto.Industry,
+                    stockDto.MarketCap)
+                .ToListAsync();
 
-            existingStock.Symbol = stockDto.Symbol;
-            existingStock.CompanyName = stockDto.CompanyName;
-            existingStock.Purchase = stockDto.Purchase;
-            existingStock.LastDiv = stockDto.LastDiv;
-            existingStock.Industry = stockDto.Industry;
-            existingStock.MarketCap = stockDto.MarketCap;
-
-            await _context.SaveChangesAsync();
-            return existingStock;
+            return updated.FirstOrDefault();
         }
-        
     }
 }

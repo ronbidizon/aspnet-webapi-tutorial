@@ -1,16 +1,16 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using api.Data;
 using api.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace api.Repository
 {
     public class CommentRepository : Interfaces.ICommentRepository
     {
         private readonly ApplicationDB_context _context;
+
         public CommentRepository(ApplicationDB_context context)
         {
             _context = context;
@@ -18,47 +18,65 @@ namespace api.Repository
 
         public async Task<Comment> CreateAsync(Comment commentModel)
         {
-            await _context.Comments.AddAsync(commentModel);
-            await _context.SaveChangesAsync();
+            var created = await _context.Comments
+                .FromSqlRaw(
+                    "CALL sp_CreateComment({0}, {1}, {2}, {3})",
+                    commentModel.Title,
+                    commentModel.Content,
+                    commentModel.StockId,
+                    commentModel.AppUserId)
+                .ToListAsync();
+
+            var result = created.FirstOrDefault();
+            if (result != null)
+            {
+                commentModel.Id = result.Id;
+                commentModel.CreatedOn = result.CreatedOn;
+                return result;
+            }
+
             return commentModel;
         }
 
         public async Task<Comment?> DeleteAsync(int id)
         {
-            var commentModel = await _context.Comments.FirstOrDefaultAsync(c => c.Id == id);
-            if (commentModel == null)
+            var existing = await GetByIdAsync(id);
+            if (existing == null)
             {
                 return null;
             }
 
-            _context.Comments.Remove(commentModel);
-            await _context.SaveChangesAsync();
-            return commentModel;
+            await _context.Database.ExecuteSqlRawAsync("CALL sp_DeleteComment({0})", id);
+            return existing;
         }
 
         public async Task<List<Comment>> GetAllAsync()
         {
-            return await _context.Comments.Include(c => c.AppUser).ToListAsync();
+            return await _context.Comments
+                .FromSqlRaw("CALL sp_GetAllComments()")
+                .ToListAsync();
         }
 
         public async Task<Comment?> GetByIdAsync(int id)
         {
-            return await _context.Comments.Include(c => c.AppUser).FirstOrDefaultAsync(c => c.Id == id);
+            var comments = await _context.Comments
+                .FromSqlRaw("CALL sp_GetCommentById({0})", id)
+                .ToListAsync();
+
+            return comments.FirstOrDefault();
         }
 
         public async Task<Comment?> UpdateAsync(int id, Comment commentModel)
         {
-            var existingComment = await _context.Comments.FindAsync(id);
-            if (existingComment == null)
-            {
-                return null;
-            }
+            var updated = await _context.Comments
+                .FromSqlRaw(
+                    "CALL sp_UpdateComment({0}, {1}, {2})",
+                    id,
+                    commentModel.Title,
+                    commentModel.Content)
+                .ToListAsync();
 
-            existingComment.Title = commentModel.Title;
-            existingComment.Content = commentModel.Content;
-
-            await _context.SaveChangesAsync();
-            return existingComment;
+            return updated.FirstOrDefault();
         }
     }
 }
